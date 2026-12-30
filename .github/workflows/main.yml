@@ -1,5 +1,10 @@
 name: Build LaTeX document
 on: [push]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
 jobs:
   build_latex:
     runs-on: ubuntu-latest
@@ -21,13 +26,21 @@ jobs:
           file ${{ github.workspace }}/TeX-files/main.pdf | grep -q ' PDF '
       - name: Upload pdf. file to repository
         run: |
-          git config --global user.name "filippomazzoli"
-          git config --global user.email "filippomazzoli@me.com"
-          git add ${{ github.workspace }}/TeX-files/main.pdf
-          git commit -m "commit message"
-          git config pull.rebase false
-          git pull
-          git push
+          # Do not merge a generated binary with a newer source revision.
+          git fetch origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "A newer main revision exists; let its workflow publish the PDF."
+            exit 0
+          fi
+          git config --local user.name "filippomazzoli"
+          git config --local user.email "filippomazzoli@me.com"
+          git add TeX-files/main.pdf
+          if git diff --cached --quiet; then
+            echo "The generated PDF is unchanged."
+            exit 0
+          fi
+          git commit -m "Update generated CV PDF"
+          git push origin HEAD:main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 #      - name: Pushes bibliography file to my academic webpage
 #        uses: dmnemec/copy_file_to_another_repo_action@main
